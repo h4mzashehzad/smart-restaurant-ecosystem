@@ -20,7 +20,7 @@ ngrok http smart-restaurant-ecosystem.test:80 --host-header=rewrite
 
 The launcher creates or reuses `ml-service/.venv`, installs `requirements.txt`, runs `setup_nlp.py`, and verifies the spaCy model and NLTK assets. The first start needs internet access and may take several minutes. Subsequent starts reuse verified dependencies; requirements or setup changes trigger setup again. NLTK data and setup metadata are stored in ignored `.dev-run/`. Use **Repair ML setup** to repeat installation and model setup without deleting your environment. The older `ml-service/venv` directory is left alone.
 
-Your configured ML port is read from `ml-service/.env` (currently 5005). Backend queue and scheduler processes use the backend's own configuration. The scheduler waits for ML readiness when using Start all; its current forecast task runs at 02:00 UTC / 07:00 Pakistan time, only while the scheduler is running. The queue listener reloads PHP changes automatically.
+Your configured ML port is read from `ml-service/.env` (currently 5005). Backend queue and scheduler processes use the backend's own configuration. The scheduler waits for ML readiness when using Start all; demand forecasts run at 02:00 UTC / 07:00 Pakistan time and personal recommendations at 02:30 UTC / 07:30 Pakistan time, only while the scheduler is running. Recommendation generation rebuilds preferences from completed order quantities before refreshing each user's results. The queue listener reloads PHP changes automatically.
 
 ### Logs and stopping
 

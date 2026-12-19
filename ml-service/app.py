@@ -53,13 +53,21 @@ def health_check():
 # Recommendation endpoint
 @app.route('/api/ml/recommendations/generate', methods=['POST'])
 def generate_recommendations():
-    data = request.get_json()
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'Expected a JSON object'}), 400
 
     user_id = data.get('user_id')
-    context = data.get('context', {})
     max_recommendations = data.get('max_recommendations', 5)
+
+    if (user_id is not None and (type(user_id) is not int or user_id < 1)) or (
+        type(max_recommendations) is not int or not 1 <= max_recommendations <= 100
+    ):
+        return jsonify({'success': False, 'error': 'Invalid user_id or max_recommendations'}), 400
     
     conn = None
+    cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
@@ -74,12 +82,18 @@ def generate_recommendations():
         cursor.execute("SELECT * FROM menu_items WHERE is_available = 1")
         menu_items = cursor.fetchall()
         
-        recommendations = recommender.recommend(user_preferences, menu_items, max_recommendations)
+        restaurant_menus = {}
+        for item in menu_items:
+            restaurant_menus.setdefault(item['restaurant_id'], []).append(item)
+
+        recommendations = []
+        for restaurant_menu in restaurant_menus.values():
+            recommendations.extend(recommender.recommend(user_preferences, restaurant_menu, max_recommendations))
         
         return jsonify({
             'success': True,
             'recommendations': recommendations,
-            'model_version': 'v1.1.0',
+            'model_version': 'v1.2.0',
             'generated_at': datetime.now().isoformat()
         })
         
@@ -89,8 +103,9 @@ def generate_recommendations():
             'error': str(e)
         }), 500
     finally:
-        if conn and conn.is_connected():
+        if cursor is not None:
             cursor.close()
+        if conn and conn.is_connected():
             conn.close()
 
 

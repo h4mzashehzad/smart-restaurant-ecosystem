@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\UpdateUserPreferences;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -48,6 +49,16 @@ class Order extends Model
             'kitchen_released_at' => 'datetime',
             'kitchen_notified_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::updated(function (Order $order): void {
+            if ($order->user_id && $order->wasChanged('status')
+                && ($order->status === 'completed' || $order->getOriginal('status') === 'completed')) {
+                UpdateUserPreferences::dispatch($order->withoutRelations())->afterCommit();
+            }
+        });
     }
 
     // ── Accessors ──

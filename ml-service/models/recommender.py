@@ -1,4 +1,3 @@
-import pandas as pd
 from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
 
@@ -17,8 +16,8 @@ class MenuRecommender:
             return self._fallback_popularity(menu_items, max_recommendations)
 
         # 1. Identify all unique feature spaces from the menu items
-        cuisine_types = set([item.get('cuisine_type') for item in menu_items if item.get('cuisine_type')])
-        spice_levels = set([str(item.get('spice_level')) for item in menu_items if item.get('spice_level') is not None])
+        cuisine_types = sorted({item['cuisine_type'] for item in menu_items if item.get('cuisine_type')})
+        spice_levels = sorted({str(item['spice_level']) for item in menu_items if item.get('spice_level') is not None})
         
         feature_cols = []
         feature_cols.extend([f"cuisine_type_{c}" for c in cuisine_types])
@@ -32,8 +31,15 @@ class MenuRecommender:
         user_vec = np.zeros(len(feature_cols))
         pref_dict = {}
         for pref in user_preferences:
-            key = f"{pref['preference_type']}_{pref['preference_value']}"
-            pref_dict[key] = float(pref.get('weight', 1.0))
+            preference_type = pref['preference_type']
+            value = pref['preference_value']
+            if preference_type == 'cuisine':
+                preference_type = 'cuisine_type'
+            elif preference_type == 'dietary':
+                preference_type = value if value.startswith('is_') else f'is_{value}'
+                value = '1'
+            key = f"{preference_type}_{value}"
+            pref_dict[key] = float(pref.get('weight', 1.0) or 0)
 
         for i, col in enumerate(feature_cols):
             if col in pref_dict:
@@ -75,12 +81,13 @@ class MenuRecommender:
 
         # 5. Compile and rank recommendations
         recommendations = []
+        max_popularity = max(1.0, *(self._popularity(item) for item in menu_items))
         for idx, item in enumerate(menu_items):
             sim_score = similarities[idx]
             
             # Add a slight popularity bonus (max 0.1) to break ties or boost good items
-            pop_bonus = (float(item.get('popularity_score', 0)) / 100.0)
-            final_score = sim_score + pop_bonus
+            pop_bonus = 0.1 * self._popularity(item) / max_popularity
+            final_score = min(1.0, max(0.0, 0.9 * sim_score + pop_bonus))
             
             if final_score > 0:
                 # Generate a dynamic reason based on the highest matching feature
@@ -105,7 +112,7 @@ class MenuRecommender:
                 })
 
         # Sort by final score descending
-        recommendations = sorted(recommendations, key=lambda x: x['score'], reverse=True)
+        recommendations = sorted(recommendations, key=lambda x: (-x['score'], x['menu_item_id']))
         
         if not recommendations:
             return self._fallback_popularity(menu_items, max_recommendations)
@@ -114,14 +121,20 @@ class MenuRecommender:
         
     def _fallback_popularity(self, menu_items, max_recommendations):
         # Sort by popularity_score
-        items_sorted = sorted(menu_items, key=lambda x: float(x.get('popularity_score', 0) or 0), reverse=True)
+        items_sorted = sorted(menu_items, key=lambda x: (-self._popularity(x), x['id']))
+        max_popularity = max(1.0, *(self._popularity(item) for item in menu_items))
         
         recommendations = []
         for item in items_sorted[:max_recommendations]:
             recommendations.append({
                 'menu_item_id': item['id'],
-                'score': float(item.get('popularity_score', 0) or 0),
+                'score': round(self._popularity(item) / max_popularity, 4),
                 'reason': 'Popular choice',
                 'confidence': 0.8
             })
         return recommendations
+
+    @staticmethod
+    def _popularity(item):
+        score = float(item.get('popularity_score', 0) or 0)
+        return max(0.0, score) if np.isfinite(score) else 0.0
